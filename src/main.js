@@ -17,7 +17,7 @@ const GBD_TYPES = {
     suffixEditable: true,
     suffixPlaceholder: ',police,pitch,net',
     suffixRegex: /^(\d+|\?\?\?)=(.+?)(,\d+,\d+,\d+)?\s*(?:;.*)?$/,
-    subSections: ['stadiumgoalpost', 'stadiumgoalposttexture', 'stadiumentrancecam'],
+    subSections: ['stadiumgoalpost', 'stadiumgoalposttexture', 'stadiumnetmesh', 'stadiumentrancecam'],
     suffixColumns: [
       { label: 'Police', placeholder: 'e.g. 4', type: 'spinner', min: 0, pickerKind: 'police' },
       { label: 'Pitch', placeholder: 'e.g. 0', type: 'spinner', min: 0, pickerKind: 'pitch' },
@@ -190,6 +190,23 @@ const GBD_TYPES = {
       { label: 'Shape', placeholder: '0=Rectangle 1=Triangle', type: 'select', options: [{ label: 'Rectangle', value: '0' }, { label: 'Triangle', value: '1' }] },
       { label: 'Tension', placeholder: '0, 1 or 2', type: 'select', options: [{ label: 'Not set', value: '' }, { label: '0', value: '0' }, { label: '1', value: '1' }, { label: '2', value: '2' }] },
     ],
+  },
+  stadiumnetmesh: {
+    isSubSection: true,
+    name: 'Net Meshes',
+    tabLabel: 'Net Mesh',
+    path: 'StadiumGBD',
+    packPath: 'FSW/NetMesh',
+    section: 'stadiumnetmesh',
+    iniSection: 'stadiumnetmesh',
+    defaultSuffix: '',
+    suffixEditable: true,
+    suffixPlaceholder: 'net mesh pack',
+    suffixRegex: /^(.+?)=(.*?)\s*(?:;.*)?$/,
+    hint: 'Net Mesh - link a stadium to a goal net pattern pack in FSW/NetMesh (a goalnet .rx3, or net.png plus an optional net_nm.png). Used only while the NetMesh module is on; it replaces the net pattern whatever net ID the stadium uses.',
+    hasID: false,
+    isScoreboardStdName: true,
+    suffixColumns: [{ label: 'Net Mesh Pack', placeholder: 'Net mesh pack folder', pickerKind: 'netMesh' }],
   },
   scoreboardstdname: {
     parentType: 'scoreboard',
@@ -1114,6 +1131,32 @@ const PARAM_PICKER_KINDS = {
     mode: 'folders',
     dirs: ['FSW/Camera/EntranceScene'],
   },
+  netMesh: {
+    title: 'Net Mesh',
+    mode: 'folders',
+    dirs: ['FSW/NetMesh'],
+    findPreview: findNetMeshPreview,
+  },
+}
+
+// Same resolution as CGFS's net_mesh.resolve_net_mesh_preview_path: preview.<ext>,
+// else the pattern image (net.<ext>, or the only image that is neither the normal
+// map nor the preview). .rx3-only packs have none.
+async function findNetMeshPreview(dirHandle) {
+  const images = []
+  for await (const entry of dirHandle.values()) {
+    if (entry.kind === 'file' && /\.(png|bmp|jpe?g)$/i.test(entry.name)) images.push(entry)
+  }
+  images.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()))
+  const stem = (entry) => entry.name.replace(/\.[^.]+$/, '').toLowerCase()
+  const pattern =
+    images.find((e) => stem(e) === 'preview') ||
+    images.find((e) => stem(e) === 'net') ||
+    (() => {
+      const rest = images.filter((e) => !['net_nm', 'normal', 'preview'].includes(stem(e)))
+      return rest.length === 1 ? rest[0] : null
+    })()
+  return pattern ? pattern.getFile() : null
 }
 
 async function getDirectoryByPath(path) {
@@ -1139,6 +1182,7 @@ async function loadParamPickerOptions(kind) {
       options.push({
         value: entry.name,
         getPreview: async () => {
+          if (cfg.findPreview) return cfg.findPreview(entry)
           for (const fileName of ['preview.png', 'preview.jpg', 'preview.jpeg']) {
             try {
               return await (await entry.getFileHandle(fileName)).getFile()
@@ -2218,7 +2262,7 @@ function buildIni() {
   }
   const order = state.sectionOrder.length
     ? state.sectionOrder
-    : ['scoreboard', 'hometeamscoreboard', 'derbyscoreboard', 'derbymatch', 'scoreboardstdname', 'tvlogo', 'hometeamtvlogo', 'derbytvlogo', 'movies', 'teammovies', 'stadiumnetid', 'stadiumnetname', 'chantsid', 'roundentrance', 'tournamententrance', 'kitsid', 'modules', 'stadium', 'stadiumgoalpost', 'stadiumgoalposttexture', 'stadiumentrancecam', 'ball', 'referee', 'wipe', 'adboard']
+    : ['scoreboard', 'hometeamscoreboard', 'derbyscoreboard', 'derbymatch', 'scoreboardstdname', 'tvlogo', 'hometeamtvlogo', 'derbytvlogo', 'movies', 'teammovies', 'stadiumnetid', 'stadiumnetname', 'chantsid', 'roundentrance', 'tournamententrance', 'kitsid', 'modules', 'stadium', 'stadiumgoalpost', 'stadiumgoalposttexture', 'stadiumnetmesh', 'stadiumentrancecam', 'ball', 'referee', 'wipe', 'adboard']
   const written = new Set()
   for (const sec of order) {
     if (state.sections[sec] !== undefined) {
@@ -2915,7 +2959,7 @@ function renderEditor() {
   document.getElementById('btn-add-all').style.display = hasPanel ? '' : 'none'
   document.getElementById('btn-add-entry').style.display = hidePanel ? '' : 'none'
   const isInSubSection = typeConfig?.subSections?.includes(state.currentSection)
-  const hideSortBtn = isRawOnly || state.currentType === 'stadiumnetname' || state.currentType === 'scoreboardstdname' || isInSubSection
+  const hideSortBtn = isRawOnly || state.currentType === 'stadiumnetname' ||state.currentType === 'scoreboardstdname' || isInSubSection
   document.getElementById('btn-sort').style.display = hideSortBtn ? 'none' : ''
   document.getElementById('entry-search').style.display = hideSortBtn ? 'none' : ''
   document.getElementById('btn-chants-bulk').style.display = !hideSortBtn && state.currentType === 'chantsid' ? '' : 'none'
@@ -3701,7 +3745,7 @@ function removeEntry(secName, visualIdx) {
 
 // Same grouping as CGFS's module catalog (server16_py/module_catalog.py).
 const MODULE_CATEGORIES = [
-  ['Stadium', ['Stadium', 'EntranceCam', 'Goalposts', 'StadiumNet']],
+  ['Stadium', ['Stadium', 'EntranceCam', 'Goalposts', 'NetMesh', 'StadiumNet']],
   ['UI', ['TvLogo', 'ScoreBoard', 'StadiumName', 'Movies']],
   ['Sound', ['Chants', 'AwayChants', 'AwayClubSong', 'TeamEntrance', 'TournamentEntrance']],
   ['Game', ['Ball', 'Adboard', 'Referee', 'Wipe']],
